@@ -1,0 +1,248 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ルーン占い キャスティング</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=MedievalSharp&display=swap');
+  body { background: #080510; font-family: 'Georgia', serif; }
+  .rune-card {
+    background: linear-gradient(135deg, #1a1025 0%, #0d0820 100%);
+    border: 1px solid rgba(139,92,246,0.3);
+    border-radius: 12px;
+    transition: all 0.3s;
+  }
+  .rune-symbol {
+    font-size: 3rem;
+    line-height: 1;
+    background: linear-gradient(to bottom, #e9d5ff, #7c3aed);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    filter: drop-shadow(0 0 8px rgba(139,92,246,0.8));
+  }
+  .rune-flip {
+    perspective: 600px;
+  }
+  .rune-flip-inner {
+    transition: transform 0.7s cubic-bezier(0.4,0,0.2,1);
+    transform-style: preserve-3d;
+    position: relative;
+    width: 100%; height: 100%;
+  }
+  .rune-flip.flipped .rune-flip-inner { transform: rotateY(180deg); }
+  .rune-face, .rune-back {
+    backface-visibility: hidden;
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    border-radius: 12px;
+  }
+  .rune-back { transform: rotateY(180deg); }
+  .history-entry { background: rgba(139,92,246,0.08); border: 1px solid rgba(139,92,246,0.2); border-radius: 8px; }
+  .glow { box-shadow: 0 0 20px rgba(139,92,246,0.4); }
+  button { transition: all 0.2s; }
+</style>
+</head>
+<body class="text-white min-h-screen">
+<div class="max-w-3xl mx-auto px-4 py-8">
+  <!-- Header -->
+  <div class="text-center mb-8">
+    <h1 class="text-3xl font-bold mb-2" style="background:linear-gradient(to right,#c084fc,#818cf8);-webkit-background-clip:text;-webkit-text-fill-color:transparent;background-clip:text">
+      ᚱᚢᚾᛟ — ルーン占い
+    </h1>
+    <p class="text-purple-400 text-sm">ゲルマニア古代文字で運命を読み解く</p>
+  </div>
+
+  <!-- Cast button -->
+  <div class="text-center mb-8">
+    <button id="castBtn"
+      class="px-8 py-4 bg-gradient-to-r from-violet-700 to-purple-700 hover:from-violet-600 hover:to-purple-600 rounded-full text-lg font-semibold glow">
+      🎲 ルーンを投げる
+    </button>
+  </div>
+
+  <!-- Cards -->
+  <div id="castArea" class="grid grid-cols-3 gap-4 mb-8 min-h-48">
+    <div id="card0" class="rune-flip h-48 opacity-0"></div>
+    <div id="card1" class="rune-flip h-48 opacity-0" style="transition-delay:0.3s"></div>
+    <div id="card2" class="rune-flip h-48 opacity-0" style="transition-delay:0.6s"></div>
+  </div>
+
+  <!-- Reading -->
+  <div id="reading" class="hidden mb-8">
+    <div class="rune-card p-6">
+      <h2 class="text-lg font-semibold text-purple-300 mb-3">🔮 総合リーディング</h2>
+      <p id="readingText" class="text-gray-300 leading-relaxed text-sm"></p>
+      <div class="mt-4 grid grid-cols-3 gap-3 text-center text-xs">
+        <div>
+          <p class="text-gray-500">過去 / 原因</p>
+          <p id="pos0name" class="text-purple-300 font-medium mt-1"></p>
+        </div>
+        <div>
+          <p class="text-gray-500">現在 / 状況</p>
+          <p id="pos1name" class="text-purple-300 font-medium mt-1"></p>
+        </div>
+        <div>
+          <p class="text-gray-500">未来 / 助言</p>
+          <p id="pos2name" class="text-purple-300 font-medium mt-1"></p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- History -->
+  <div>
+    <h2 class="text-sm font-medium text-gray-400 uppercase tracking-wider mb-3">占い履歴</h2>
+    <div id="history" class="space-y-2 max-h-64 overflow-y-auto"></div>
+    <button id="clearHistory" class="mt-2 text-xs text-gray-500 hover:text-red-400">履歴を消去</button>
+  </div>
+</div>
+
+<script>
+const RUNES = [
+  { sym: 'ᚠ', name: 'フェフ (Fehu)', en: 'Fehu', meaning: '財富・繁栄・家畜', detail: '物質的な豊かさと繁栄を示す。新たな財富の獲得や投資の吉兆。' },
+  { sym: 'ᚢ', name: 'ウルズ (Uruz)', en: 'Uruz', meaning: '強さ・体力・野生の力', detail: '力強い変化と成長。肉体的・精神的な強さが高まる時期。' },
+  { sym: 'ᚦ', name: 'スリサズ (Thurisaz)', en: 'Thurisaz', meaning: '巨人・障害・保護', detail: '困難が立ちはだかるが、それを乗り越えることで成長できる。防衛の力。' },
+  { sym: 'ᚨ', name: 'アンスズ (Ansuz)', en: 'Ansuz', meaning: '知恵・言葉・神の声', detail: 'コミュニケーション・知恵・神のメッセージ。言葉の力が重要な局面。' },
+  { sym: 'ᚱ', name: 'ライド (Raidho)', en: 'Raidho', meaning: '旅・動き・正しい道', detail: '旅や移動を示す。人生の旅路において正しい方向に進んでいる。' },
+  { sym: 'ᚲ', name: 'ケーナズ (Kenaz)', en: 'Kenaz', meaning: '松明・啓示・創造性', detail: '知識と啓示の光。創造的なエネルギーが高まり、暗闇を照らす。' },
+  { sym: 'ᚷ', name: 'ゲーボ (Gebo)', en: 'Gebo', meaning: '贈り物・交換・パートナーシップ', detail: '贈り物と均衡。人間関係やパートナーシップにおける調和と互恵関係。' },
+  { sym: 'ᚹ', name: 'ウンジョ (Wunjo)', en: 'Wunjo', meaning: '喜び・幸福・調和', detail: '喜びと幸福の到来。調和と充足感。望みが叶う吉祥のルーン。' },
+  { sym: 'ᚺ', name: 'ハガラズ (Hagalaz)', en: 'Hagalaz', meaning: '雹・混乱・試練', detail: '突発的な混乱と試練。自然の力は止められないが、後に豊穣をもたらす。' },
+  { sym: 'ᚾ', name: 'ナウシズ (Naudhiz)', en: 'Naudhiz', meaning: '必要・制約・忍耐', detail: '必要性と制約。困難な時期だが、忍耐と工夫で乗り越えられる。' },
+  { sym: 'ᛁ', name: 'イサズ (Isaz)', en: 'Isaz', meaning: '氷・停滞・休息', detail: '停滞と凍結。物事が進まない時期。焦らず内省する時間として活用する。' },
+  { sym: 'ᛃ', name: 'イェラ (Jera)', en: 'Jera', meaning: '年・収穫・報酬', detail: '努力の結実と収穫。長年の努力が実を結ぶ時期。サイクルの完成。' },
+  { sym: 'ᛇ', name: 'エイワズ (Eihwaz)', en: 'Eihwaz', meaning: 'イチイの木・変容・生死', detail: '生と死のサイクル・変容。古いものが終わり新しい始まりへ。深い変革。' },
+  { sym: 'ᛈ', name: 'ペルソ (Perthro)', en: 'Perthro', meaning: '秘密・運命・偶然', detail: '隠れた秘密と運命のゲーム。偶然性と神秘の力が働いている。' },
+  { sym: 'ᛉ', name: 'アルギズ (Algiz)', en: 'Algiz', meaning: '保護・防衛・本能', detail: '強力な保護と守護。直感を信じ、危険から身を守る。神聖な力の加護。' },
+  { sym: 'ᛊ', name: 'ソウィロ (Sowilo)', en: 'Sowilo', meaning: '太陽・勝利・生命力', detail: '太陽の力と勝利。エネルギーが高まり、目標達成への道が開ける。' },
+  { sym: 'ᛏ', name: 'テイワズ (Tiwaz)', en: 'Tiwaz', meaning: '正義・犠牲・勝利', detail: '正義と法。犠牲を払ってでも正しい道を歩む強さ。競争での勝利。' },
+  { sym: 'ᛒ', name: 'バーカナン (Berkanan)', en: 'Berkanan', meaning: '白樺・誕生・成長', detail: '新しい始まりと成長。再生と豊かさ。家族や新プロジェクトの吉兆。' },
+  { sym: 'ᛖ', name: 'エフワズ (Ehwaz)', en: 'Ehwaz', meaning: '馬・動き・協調', detail: '動きと協調。パートナーとの信頼関係。変化と進歩を促す力。' },
+  { sym: 'ᛗ', name: 'マンナズ (Mannaz)', en: 'Mannaz', meaning: '人間・自己・コミュニティ', detail: '人間性と社会性。自己認識を深め、コミュニティとの調和を重視する。' },
+  { sym: 'ᛚ', name: 'ラガズ (Laguz)', en: 'Laguz', meaning: '水・流れ・直感', detail: '流れと直感。感情の波に身を任せ、直感に従って進む。無意識の知恵。' },
+  { sym: 'ᛜ', name: 'イングウァズ (Ingwaz)', en: 'Ingwaz', meaning: '豊穣の神・内なる力・完成', detail: '内なる力の完成と解放。ゆっくり育まれたものが花開く準備ができている。' },
+  { sym: 'ᛞ', name: 'ダガズ (Dagaz)', en: 'Dagaz', meaning: '夜明け・転換点・明晰さ', detail: '転換点と明晰さ。暗闇の後の夜明け。劇的なブレークスルーが訪れる。' },
+  { sym: 'ᛟ', name: 'オシラ (Othalan)', en: 'Othalan', meaning: '先祖・遺産・故郷', detail: '先祖の遺産と帰属意識。過去の知恵を活かす。家族や故郷とのつながり。' },
+];
+
+const readings = [
+  (r0, r1, r2) => `${r0.name}が過去の力を示しています。${r1.detail} ${r2.name}があなたの未来への指針となるでしょう。`,
+  (r0, r1, r2) => `${r0.meaning}の影響のもと、現在は${r1.meaning}の時期にあります。${r2.name}の教えに従い前進してください。`,
+  (r0, r1, r2) => `過去の${r0.meaning}という経験が基盤となっています。${r1.detail} 未来には${r2.meaning}が待っています。`,
+];
+
+let castRunes = null;
+
+function getHistory() {
+  return JSON.parse(localStorage.getItem('rune_history') || '[]');
+}
+function saveHistory(entry) {
+  const hist = getHistory();
+  hist.unshift(entry);
+  if (hist.length > 20) hist.pop();
+  localStorage.setItem('rune_history', JSON.stringify(hist));
+}
+
+function renderHistory() {
+  const hist = getHistory();
+  const el = document.getElementById('history');
+  if (hist.length === 0) {
+    el.innerHTML = '<p class="text-gray-600 text-xs">まだ占い履歴がありません</p>';
+    return;
+  }
+  el.innerHTML = hist.map(h => `
+    <div class="history-entry px-4 py-3">
+      <div class="flex items-center gap-3">
+        <span class="text-2xl">${h.runes.map(r => r.sym).join(' ')}</span>
+        <div class="flex-1 min-w-0">
+          <p class="text-xs text-gray-400">${h.date}</p>
+          <p class="text-sm text-purple-300 truncate">${h.runes.map(r => r.name.split(' ')[0]).join(' · ')}</p>
+        </div>
+      </div>
+    </div>
+  `).join('');
+}
+
+function castRune() {
+  const shuffled = [...RUNES].sort(() => Math.random() - 0.5);
+  castRunes = shuffled.slice(0, 3);
+
+  // Hide reading first
+  document.getElementById('reading').classList.add('hidden');
+
+  // Reset cards
+  for (let i = 0; i < 3; i++) {
+    const card = document.getElementById(`card${i}`);
+    card.className = 'rune-flip h-48 opacity-0';
+    card.innerHTML = '';
+  }
+
+  // Animate cards appearing one by one
+  castRunes.forEach((rune, i) => {
+    setTimeout(() => {
+      const card = document.getElementById(`card${i}`);
+      card.innerHTML = `
+        <div class="rune-flip-inner">
+          <div class="rune-face rune-card p-4 flex flex-col items-center justify-center">
+            <div style="font-size:2.5rem;color:#333;filter:blur(2px)">ᚱ</div>
+            <p class="text-gray-600 text-xs mt-2">クリックで開く</p>
+          </div>
+          <div class="rune-back rune-card p-4 flex flex-col items-center justify-center text-center">
+            <div class="rune-symbol">${rune.sym}</div>
+            <p class="text-purple-300 font-semibold text-sm mt-2">${rune.name}</p>
+            <p class="text-gray-400 text-xs mt-1">${rune.meaning}</p>
+          </div>
+        </div>
+      `;
+      card.style.transition = 'opacity 0.5s';
+      card.style.opacity = '0';
+      requestAnimationFrame(() => { card.style.opacity = '1'; });
+
+      card.addEventListener('click', () => {
+        card.classList.toggle('flipped');
+        checkAllFlipped();
+      });
+
+      // Auto-flip after delay
+      setTimeout(() => {
+        card.classList.add('flipped');
+        checkAllFlipped();
+      }, 800 + i * 600);
+    }, i * 400);
+  });
+}
+
+function checkAllFlipped() {
+  // Show reading after all are flipped
+  setTimeout(() => {
+    const r = castRunes;
+    const readingFn = readings[Math.floor(Math.random() * readings.length)];
+    document.getElementById('readingText').textContent = readingFn(r[0], r[1], r[2]);
+    document.getElementById('pos0name').textContent = r[0].name;
+    document.getElementById('pos1name').textContent = r[1].name;
+    document.getElementById('pos2name').textContent = r[2].name;
+    document.getElementById('reading').classList.remove('hidden');
+
+    // Save to history
+    const now = new Date();
+    saveHistory({
+      date: now.toLocaleDateString('ja-JP') + ' ' + now.toLocaleTimeString('ja-JP', {hour:'2-digit',minute:'2-digit'}),
+      runes: r
+    });
+    renderHistory();
+  }, 1500);
+}
+
+document.getElementById('castBtn').addEventListener('click', castRune);
+document.getElementById('clearHistory').addEventListener('click', () => {
+  localStorage.removeItem('rune_history');
+  renderHistory();
+});
+
+renderHistory();
+</script>
+</body>
+</html>
